@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    />
+
+    <title>Countdown Timer</title>
+
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <div class="timer-container">
+        <h1 class="title">Countdown Timer</h1>
+
+        <p class="subtitle">
+            Анимированный таймер обратного отсчета
+        </p>
+
+        <div class="timer-wrapper">
+            <svg
+                class="progress-ring"
+                width="260"
+                height="260"
+            >
+                <circle
+                    class="ring-bg"
+                    cx="130"
+                    cy="130"
+                    r="118"
+                ></circle>
+
+                <circle
+                    class="ring-progress"
+                    cx="130"
+                    cy="130"
+                    r="118"
+                ></circle>
+            </svg>
+
+            <div class="timer-content">
+                <div id="time" class="time">
+                    00:00
+                </div>
+
+                <div
+                    id="status"
+                    class="status hidden"
+                >
+                    <span class="spinner"></span>
+                    <span>Таймер запущен</span>
+                </div>
+
+                <div
+                    id="finished"
+                    class="finished hidden"
+                >
+                    Время вышло
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <label for="minutes">
+                Минуты (1–99)
+            </label>
+
+            <input
+                id="minutes"
+                type="number"
+                min="1"
+                max="99"
+                value="1"
+            />
+
+            <div class="buttons">
+                <button id="startBtn">
+                    Старт
+                </button>
+
+                <button id="pauseBtn">
+                    Пауза
+                </button>
+
+                <button id="resetBtn">
+                    Сброс
+                </button>
+            </div>
+        </div>
+
+        <div class="progress-info">
+            <div class="progress-row">
+                <span>Прогресс</span>
+
+                <span id="progressPercent">
+                    100%
+                </span>
+            </div>
+
+            <div class="progress-bar">
+                <div
+                    id="progressFill"
+                    class="progress-fill"
+                ></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="timer.js"></script>
+</body>
+</html>

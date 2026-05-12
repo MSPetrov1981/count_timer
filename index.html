@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Анимированный таймер</title>
+  <style>
+    :root {
+      --primary: #4361ee;
+      --primary-hover: #3a56d4;
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --text: #212529;
+      --text-muted: #6c757d;
+      --success: #2ecc71;
+      --danger: #e74c3c;
+      --radius: 16px;
+      --shadow: 0 8px 30px rgba(0,0,0,0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; padding: 20px;
+    }
+
+    .timer-card {
+      background: var(--surface);
+      padding: 2.5rem 2rem;
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      text-align: center;
+      max-width: 340px;
+      width: 100%;
+    }
+
+    .timer-card h2 { margin-bottom: 1.5rem; color: var(--text); }
+
+    /* Этап 3 & 4: Круговой прогресс-бар */
+    .progress-wrapper {
+      position: relative;
+      width: 200px; height: 200px;
+      margin: 0 auto 1.5rem;
+    }
+    .progress-ring { transform: rotate(-90deg); }
+    .progress-ring__bg {
+      fill: none; stroke: #e9ecef; stroke-width: 8;
+    }
+    .progress-ring__fill {
+      fill: none; stroke: var(--primary); stroke-width: 8;
+      stroke-linecap: round;
+      stroke-dasharray: 565.48; /* 2 * π * 90 */
+      stroke-dashoffset: 0;
+      transition: stroke-dashoffset 1s linear, stroke 0.3s ease;
+    }
+    .progress-wrapper.running .progress-ring__fill {
+      stroke: var(--primary);
+      filter: drop-shadow(0 0 6px rgba(67, 97, 238, 0.4));
+    }
+    .progress-wrapper.finished .progress-ring__fill { stroke: var(--danger); }
+
+    .timer-text {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 2.5rem; font-weight: 700; color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Этап 1 & 5: UI ввода и интерактивность */
+    .controls { display: flex; gap: 10px; margin-bottom: 1rem; }
+    .time-input {
+      flex: 1; padding: 0.6rem; font-size: 1rem;
+      border: 2px solid #dee2e6; border-radius: 8px;
+      text-align: center; transition: border-color 0.2s;
+    }
+    .time-input:focus { outline: none; border-color: var(--primary); }
+    .time-input:disabled { background: #f1f3f5; cursor: not-allowed; }
+
+    .btn {
+      flex: 1; padding: 0.6rem 1rem; font-size: 1rem; font-weight: 600;
+      border: none; border-radius: 8px; cursor: pointer;
+      transition: all 0.2s ease; color: white;
+    }
+    .btn-start { background: var(--primary); }
+    .btn-start:hover:not(:disabled) { background: var(--primary-hover); transform: translateY(-1px); }
+    .btn-start:disabled { background: #a9b4c2; cursor: not-allowed; }
+    
+    .btn-reset { background: #6c757d; }
+    .btn-reset:hover:not(:disabled) { background: #5a6268; }
+    .btn-reset:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Индикатор статуса и уведомления */
+    .status { font-size: 0.9rem; color: var(--text-muted); margin-top: 0.5rem; min-height: 1.2em; }
+    .status.active { color: var(--primary); font-weight: 500; }
+    .status.done { color: var(--danger); font-weight: 600; }
+
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #2d3436; color: white; padding: 0.8rem 1.2rem;
+      border-radius: 8px; font-size: 0.9rem; opacity: 0;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(-10px); }
+  </style>
+</head>
+<body>
+
+<div class="timer-card">
+  <h2>⏱️ Таймер обратного отсчёта</h2>
+  
+  <div class="progress-wrapper" id="progressWrapper">
+    <!-- SVG круг -->
+    <svg class="progress-ring" width="200" height="200" viewBox="0 0 200 200">
+      <circle class="progress-ring__bg" cx="100" cy="100" r="90"/>
+      <circle class="progress-ring__fill" id="ringFill" cx="100" cy="100" r="90"/>
+    </svg>
+    <div class="timer-text" id="timerDisplay">00:00</div>
+  </div>
+
+  <!-- Этап 1: Ввод времени (макс 99 мин) -->
+  <div class="controls">
+    <input type="number" id="minutesInput" class="time-input" min="1" max="99" value="5" placeholder="Мин">
+    <button id="startBtn" class="btn btn-start">Старт</button>
+    <button id="resetBtn" class="btn btn-reset" disabled>Сброс</button>
+  </div>
+
+  <div class="status" id="statusText">Введите время и нажмите Старт</div>
+</div>
+
+<!-- Неблокирующее уведомление -->
+<div class="toast" id="toast"></div>
+
+<script>
+  // === КОНФИГУРАЦИЯ И СОСТОЯНИЕ ===
+  const RADIUS = 90;
+  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+  
+  let totalSeconds = 0;
+  let remainingSeconds = 0;
+  let timerInterval = null;
+  let isRunning = false;
+
+  // === DOM-ЭЛЕМЕНТЫ ===
+  const ringFill = document.getElementById('ringFill');
+  const timerDisplay = document.getElementById('timerDisplay');
+  const minutesInput = document.getElementById('minutesInput');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const progressWrapper = document.getElementById('progressWrapper');
+  const statusText = document.getElementById('statusText');
+  const toast = document.getElementById('toast');
+
+  // Инициализация SVG
+  ringFill.style.strokeDasharray = `${CIRCUMFERENCE} ${CIRCUMFERENCE}`;
+  ringFill.style.strokeDashoffset = 0;
+
+  // === ФУНКЦИИ ===
+
+  /**
+   * Этап 3: Создание анимированного кругового прогресс-бара
+   * Обновляет stroke-dashoffset на основе переданного процента
+   */
+  function setProgress(percent) {
+    // 100% -> offset 0 (полный круг), 0% -> offset circumference (пустой)
+    const offset = CIRCUMFERENCE - (percent / 100) * CIRCUMFERENCE;
+    ringFill.style.strokeDashoffset = offset;
+  }
+
+  /**
+   * Этап 2: Отображение времени в формате 00:00
+   */
+  function formatTime(seconds) {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  /**
+   * Этап 4: Интеграция логики таймера с анимацией
+   * Синхронно обновляет цифры и круг
+   */
+  function updateUI() {
+    timerDisplay.textContent = formatTime(remainingSeconds);
+    const percent = (remainingSeconds / totalSeconds) * 100;
+    setProgress(percent);
+  }
+
+  /**
+   * Этап 5: Отзывчивость и интерактивность UI
+   * Управление состоянием кнопок, полей и индикаторов
+   */
+  function setUIState(state) {
+    switch (state) {
+      case 'running':
+        minutesInput.disabled = true;
+        startBtn.disabled = true;
+        resetBtn.disabled = false;
+        progressWrapper.className = 'progress-wrapper running';
+        statusText.textContent = '⏳ Отсчёт запущен...';
+        statusText.className = 'status active';
+        break;
+      case 'finished':
+        progressWrapper.className = 'progress-wrapper finished';
+        statusText.textContent = '🏁 Время вышло!';
+        statusText.className = 'status done';
+        break;
+      default: // idle
+        minutesInput.disabled = false;
+        startBtn.disabled = false;
+        resetBtn.disabled = true;
+        progressWrapper.className = 'progress-wrapper';
+        statusText.textContent = 'Готов к запуску';
+        statusText.className = 'status';
+    }
+  }
+
+  function showToast(message) {
+    toast.textContent = message;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 3000);
+  }
+
+  function startTimer() {
+    const mins = parseInt(minutesInput.value, 10);
+    if (isNaN(mins) || mins < 1 || mins > 99) {
+      alert('⚠️ Допустимо от 1 до 99 минут');
+      return;
+    }
+
+    // Сброс предыдущего интервала, если был
+    if (timerInterval) clearInterval(timerInterval);
+
+    totalSeconds = mins * 60;
+    remainingSeconds = totalSeconds;
+    isRunning = true;
+
+    setUIState('running');
+    updateUI(); // Мгновенный рендер начального состояния
+
+    // Этап 4 & 5: Тик таймера с синхронизацией анимации
+    timerInterval = setInterval(() => {
+      remainingSeconds--;
+      updateUI();
+
+      // Уведомление каждую минуту (неблокирующее для сохранения плавности)
+      if (remainingSeconds > 0 && remainingSeconds % 60 === 0) {
+        const remMin = remainingSeconds / 60;
+        showToast(`⏰ Осталось ${remMin} мин.`);
+        // Если строго требуется alert: alert(`Осталось ${remMin} мин.`);
+      }
+
+      if (remainingSeconds <= 0) {
+        finishTimer();
+      }
+    }, 1000);
+  }
+
+  function finishTimer() {
+    clearInterval(timerInterval);
+    isRunning = false;
+    remainingSeconds = 0;
+    updateUI(); // Финальное состояние: 00:00 и пустой круг
+    setUIState('finished');
+    startBtn.disabled = false;
+    startBtn.textContent = 'Заново';
+    showToast('✅ Таймер завершил отсчёт!');
+  }
+
+  function resetTimer() {
+    clearInterval(timerInterval);
+    isRunning = false;
+    totalSeconds = 0;
+    remainingSeconds = 0;
+
+    timerDisplay.textContent = '00:00';
+    ringFill.style.strokeDashoffset = 0;
+    
+    setUIState('idle');
+    startBtn.textContent = 'Старт';
+  }
+
+  // === СОБЫТИЯ ===
+  startBtn.addEventListener('click', startTimer);
+  resetBtn.addEventListener('click', resetTimer);
+
+  // Валидация ввода в реальном времени
+  minutesInput.addEventListener('input', (e) => {
+    let val = parseInt(e.target.value, 10);
+    if (val > 99) e.target.value = 99;
+    if (val < 1 && e.target.value !== '') e.target.value = '';
+    // Превью времени при вводе
+    if (val) timerDisplay.textContent = formatTime(val * 60);
+    else timerDisplay.textContent = '00:00';
+  });
+
+  // Начальное состояние
+  updateUI();
+</script>
+
+</body>
+</html>
